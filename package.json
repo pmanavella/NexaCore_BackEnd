@@ -18,6 +18,7 @@
     "test:sostenido": "mkdir -p k6/resultados && k6 run k6/sostenido.js"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@supabase/supabase-js": "^2.39.0",
     "cors": "^2.8.5",
     "dotenv": "^16.3.1",
@@ -25,7 +26,8 @@
     "multer": "^2.0.2",
     "node-cron": "^4.2.1",
     "pdfkit": "0.17.2",
-    "xlsx": "^0.18.5"
+    "xlsx": "^0.18.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "cross-env": "^10.1.0",

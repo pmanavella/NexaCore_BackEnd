@@ -88,6 +88,10 @@ app.use('/api/operations/tareas', tareasRoutes);
 app.use('/api/operations/etapas', etapasRoutes);
 app.use('/api/operations/tableros', tablerosRoutes);
 
+if (process.env.MCP_TAREAS_ENABLED === 'true' && process.env.NODE_ENV === 'development') {
+  app.use('/mcp', require('./mcp/tareas'));
+}
+
 // ── CRM ──────────────────────────────────────────────
 app.use('/api/crm/contactos', contactosRoutes);
 

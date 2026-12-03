@@ -284,6 +284,33 @@ class OperationsService {
     return { data: tareas.map(formatearTarea), total: tareas.length };
   }
 
+  async buscarTareas({ tablero_id, etapa_id, texto, limite, offset }, user) {
+    await tablerosService.asegurarAcceso(tablero_id, user);
+
+    let query = supabase
+      .from('tareas')
+      .select('id, titulo, etapa_id, operativo_etapas(nombre, tipo_base)')
+      .eq('tablero_id', tablero_id)
+      .or('tipo.is.null,tipo.eq.asignacion')
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false });
+
+    if (etapa_id) query = query.eq('etapa_id', etapa_id);
+    if (texto) {
+      const literal = texto.replace(/[\\%_*]/g, '\\$&');
+      query = query.ilike('titulo', '%' + literal + '%');
+    }
+
+    const { data, error } = await query.range(offset, offset + limite);
+    if (error) throw error;
+    return {
+      tareas: data.slice(0, limite).map(({ id, titulo, etapa_id, operativo_etapas }) => ({
+        id, titulo, etapa_id, etapa: operativo_etapas,
+      })),
+      siguiente_offset: data.length > limite ? offset + limite : null,
+    };
+  }
+
   // Crea una tarea nueva y registra el evento 'creacion' en tarea_historial
   // (autor: el usuario autenticado; usuario_nombre/usuario_id del body se ignoran).
   // `asignados` (array de usuario_id) define las personas asignadas; si no viene,

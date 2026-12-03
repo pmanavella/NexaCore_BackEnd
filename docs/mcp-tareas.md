@@ -2,6 +2,13 @@
 
 El objetivo es crear y mover tareas del módulo Operativo desde ChatGPT y Codex con la cuenta de NexaCore de cada persona. Esta guía describe el diseño inicial y los pasos para implementarlo en un entorno de desarrollo.
 
+## Probar el prototipo
+
+En un entorno de desarrollo, iniciá el backend con `NODE_ENV=development` y `MCP_TAREAS_ENABLED=true`. El servidor queda en `/mcp` y admite un cliente nativo Streamable HTTP con un token de acceso de Supabase de un usuario con permiso de lectura en Operativo. Configurá el token fuera del repositorio. El prototipo incluye `listar_tableros`, `listar_etapas` y `buscar_tareas`. Las escrituras y la conexión por OAuth quedan pendientes.
+
+Ejecutá `node --test test/mcpTareas.test.js` para probar el intercambio MCP y los permisos con datos de prueba.
+
+
 ## Alcance inicial
 
 | Herramienta | Entrada principal | Resultado |
