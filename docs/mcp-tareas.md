@@ -4,7 +4,7 @@ El objetivo es crear y mover tareas del módulo Operativo desde ChatGPT y Codex 
 
 ## Probar el prototipo
 
-En un entorno de desarrollo, iniciá el backend con `NODE_ENV=development` y `MCP_TAREAS_ENABLED=true`. El servidor queda en `/mcp` y admite un cliente nativo Streamable HTTP con un token de acceso de Supabase de un usuario con permiso de lectura en Operativo. Configurá el token fuera del repositorio. El prototipo incluye `listar_tableros`, `listar_etapas` y `buscar_tareas`. Las escrituras y la conexión por OAuth quedan pendientes.
+Para una prueba controlada, iniciá el backend con `MCP_TAREAS_ENABLED=true`. El servidor queda en `/mcp` y admite un cliente nativo Streamable HTTP con un token de acceso de Supabase de un usuario con permiso de lectura en Operativo. Configurá el token fuera del repositorio. Las consultas requieren permiso de lector y las escrituras requieren editor. La conexión por OAuth queda pendiente. Para reintentar un alta, reutilizá el UUID de idempotencia; si cambiaron los campos originales, la herramienta devuelve un conflicto.
 
 Ejecutá `node --test test/mcpTareas.test.js` para probar el intercambio MCP y los permisos con datos de prueba.
 

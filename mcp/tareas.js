@@ -1,4 +1,5 @@
 const express = require('express');
+const { createHash } = require('node:crypto');
 const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const { z } = require('zod');
@@ -18,7 +19,30 @@ function resultado(datos) {
   };
 }
 
-function crearServidor(user) {
+const escritura = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const exigirEditor = requireModulePermission('operations', 'editor', 'Operativo');
+
+function conPermisoDeEscritura(req, accion) {
+  return async (args) => {
+    try {
+      await new Promise((resolve, reject) => {
+        const res = { status: status => ({
+          json: ({ error }) => reject(Object.assign(new Error(error), { status })),
+        }) };
+        exigirEditor(req, res, error => error ? reject(error) : resolve());
+      });
+      const { id, titulo, tablero_id, etapa_id, operativo_etapas } = await accion(args);
+      return resultado({ id, titulo, tablero_id, etapa_id, etapa: operativo_etapas });
+    } catch (error) {
+      const mensaje = error.status >= 400 && error.status < 500
+        ? error.message : 'No se pudo guardar la tarea. Consultá el tablero antes de reintentar.';
+      return { isError: true, content: [{ type: 'text', text: mensaje }] };
+    }
+  };
+}
+
+function crearServidor(req) {
+  const user = req.user;
   const server = new McpServer({ name: 'nexacore-tareas', version: '0.1.0' });
 
   server.registerTool('listar_tableros', {
@@ -52,6 +76,40 @@ function crearServidor(user) {
     annotations: lectura,
   }, async (filtros) => resultado(await tareas.buscarTareas(filtros, user)));
 
+  server.registerTool('crear_tarea', {
+    description: 'Crea una tarea en la etapa inicial. Reutilizá la clave si reintentás la misma alta.',
+    inputSchema: z.strictObject({
+      tablero_id: z.uuid(),
+      titulo: z.string().trim().min(1).max(200),
+      descripcion: z.string().trim().max(4000).optional(),
+      fecha_limite: z.iso.date().optional(),
+      clave_idempotencia: z.uuid(),
+    }),
+    annotations: escritura,
+  }, conPermisoDeEscritura(req, async ({ clave_idempotencia, ...datos }) => {
+    const hex = createHash('sha256')
+      .update(JSON.stringify([user.id, datos.tablero_id, clave_idempotencia])).digest('hex');
+    const id = [hex.slice(0, 8), hex.slice(8, 12), '8' + hex.slice(13, 16),
+      'a' + hex.slice(17, 20), hex.slice(20, 32)].join('-');
+    try {
+      return await tareas.crearTarea(datos, user, { id });
+    } catch (error) {
+      if (error.code !== '23505') throw error;
+      return tareas.recuperarAltaMcp(id, datos, user);
+    }
+  }));
+
+  server.registerTool('cambiar_etapa_tarea', {
+    description: 'Mueve una tarea a otra etapa, verificando la etapa actual que consultaste.',
+    inputSchema: z.strictObject({
+      tarea_id: z.uuid(),
+      etapa_id: z.uuid(),
+      etapa_anterior_id: z.uuid().nullable(),
+    }),
+    annotations: escritura,
+  }, conPermisoDeEscritura(req, ({ tarea_id, etapa_id, etapa_anterior_id }) =>
+    tareas.actualizarTarea(tarea_id, { etapa_id }, user, { anterior: etapa_anterior_id })));
+
   return server;
 }
 
@@ -63,7 +121,7 @@ router.use((req, res, next) => {
 router.use(authenticate, requireModulePermission('operations', 'lector', 'Operativo'));
 
 router.post('/', async (req, res, next) => {
-  const server = crearServidor(req.user);
+  const server = crearServidor(req);
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,

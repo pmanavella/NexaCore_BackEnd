@@ -284,6 +284,16 @@ class OperationsService {
     return { data: tareas.map(formatearTarea), total: tareas.length };
   }
 
+  async recuperarAltaMcp(id, body, user) {
+    const tarea = await this._asegurarAccesoTarea(id, user);
+    if (tarea.tablero_id !== body.tablero_id || tarea.titulo !== body.titulo ||
+        (tarea.descripcion ?? null) !== (body.descripcion ?? null) ||
+        (tarea.fecha_limite ?? null) !== (body.fecha_limite ?? null)) {
+      throw Object.assign(new Error('La clave ya se usó para otra alta o la tarea fue editada.'), { status: 409 });
+    }
+    return this._obtenerTarea(id);
+  }
+
   async buscarTareas({ tablero_id, etapa_id, texto, limite, offset }, user) {
     await tablerosService.asegurarAcceso(tablero_id, user);
 
@@ -320,7 +330,7 @@ class OperationsService {
   // `tipo` ('asignacion' por defecto o 'propuesta'): una propuesta nace siempre
   // pendiente y propuesta por el usuario autenticado; una asignación, sin datos
   // de propuesta. estado_propuesta y propuesto_por del body se ignoran.
-  async crearTarea(body, user) {
+  async crearTarea(body, user, { id } = {}) {
     const {
       titulo, descripcion, prioridad, asignado_a, asignados, fecha_limite,
       etapa_id, fecha_inicio_planeada, tablero_id,
@@ -343,6 +353,7 @@ class OperationsService {
     const etapa = await this._resolverEtapa(etapa_id);
 
     const nuevaTarea = {
+      ...(id ? { id } : {}),
       titulo,
       descripcion,
       estado:                 ESTADO_CANONICO_POR_TIPO_BASE[etapa.tipo_base],
@@ -409,7 +420,7 @@ class OperationsService {
   // Solo se aplican los CAMPOS_EDITABLES; el resto del body se ignora (tipo y
   // datos de la propuesta, estado, fechas reales, usuario_nombre/usuario_id…).
   // El autor del historial es el usuario autenticado.
-  async actualizarTarea(id, body, user) {
+  async actualizarTarea(id, body, user, controlEtapa) {
     const datos = body ?? {};
     const { asignados } = datos;
     const camposTarea = Object.fromEntries(
@@ -419,6 +430,14 @@ class OperationsService {
     // Leer estado actual ANTES de actualizar: sirve para comparar en el historial y
     // para saber si fecha_inicio_real/fecha_fin_real ya estaban cargadas (no pisarlas)
     const tareaActual = await this._asegurarAccesoTarea(id, user);
+    const conflictoEtapa = () => Object.assign(new Error('La etapa cambió. Consultá la tarea de nuevo.'), { status: 409 });
+    if (controlEtapa) {
+      if (!tareaActual.tablero_id || tareaActual.tipo === 'propuesta') {
+        throw error400('Solo se pueden mover tareas asignadas a un tablero.');
+      }
+      if (tareaActual.etapa_id === datos.etapa_id) return this._obtenerTarea(id);
+      if (tareaActual.etapa_id !== controlEtapa.anterior) throw conflictoEtapa();
+    }
 
     if ('tablero_id' in datos && datos.tablero_id !== tareaActual.tablero_id) {
       throw error400('No se puede cambiar el tablero de una tarea.');
@@ -451,8 +470,18 @@ class OperationsService {
 
     // Aplicar la actualización en la tabla tareas
     if (Object.keys(camposTarea).length) {
-      const { error } = await supabase.from('tareas').update(camposTarea).eq('id', id);
-      if (error) throw error;
+      const escritura = supabase.from('tareas').update(camposTarea).eq('id', id);
+      if (controlEtapa) {
+        const condicion = controlEtapa.anterior === null
+          ? escritura.is('etapa_id', null)
+          : escritura.eq('etapa_id', controlEtapa.anterior);
+        const { data, error } = await condicion.select('id').maybeSingle();
+        if (error) throw error;
+        if (!data) throw conflictoEtapa();
+      } else {
+        const { error } = await escritura;
+        if (error) throw error;
+      }
     }
 
     if (asignacion) {
